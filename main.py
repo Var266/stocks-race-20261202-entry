@@ -22,6 +22,7 @@ import makefun_bars
 
 DEV_FIRST_CLOSE_MS = 1796097660000
 MIN_NOTIONAL = 1_000_000  # 1 USDC in quote units
+RACE_MAX_SLIPPAGE_BPS = 300  # per-order slippage cap used by the causal race engine
 
 # Dev schedule: (buy_fill_seq, sell_fill_seq or None, symbol, notional_usdc).
 # A buy decided on batch buy_fill_seq - 1 fills at that bar's open; a sell
@@ -109,10 +110,15 @@ class Bot:
                     self.pacer_sell = cid
 
     def sma(self, sym, window):
-        hist = self.hist[sym]
-        if len(hist) < window:
+        """Simple moving average of the last `window` closes for `sym`.
+
+        Returns None until at least `window` closes have been seen, so callers
+        can skip signals that do not have enough history yet.
+        """
+        closes = self.hist[sym]
+        if len(closes) < window:
             return None
-        return sum(hist[-window:]) / window
+        return sum(closes[-window:]) / window
 
     # -- dev schedule mode -------------------------------------------------
     def dev_orders(self, state):
@@ -157,7 +163,7 @@ class Bot:
             cid = state.client_id()
             orders.append({
                 "side": "buy", "client_id": cid, "symbol": sym,
-                "notional_quote_units": amt, "max_slippage_bps": 300,
+                "notional_quote_units": amt, "max_slippage_bps": RACE_MAX_SLIPPAGE_BPS,
             })
             spent += amt
             self.pending[cid] = (sym, kind, close)
@@ -166,7 +172,7 @@ class Bot:
         def sell(cid, sym, qty):
             orders.append({
                 "side": "sell", "client_id": state.client_id(), "symbol": sym,
-                "qty": qty, "max_slippage_bps": 300,
+                "qty": qty, "max_slippage_bps": RACE_MAX_SLIPPAGE_BPS,
             })
 
         # drawdown brake: flatten everything but the pacer, stop entering
